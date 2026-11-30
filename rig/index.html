@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maya — live rig</title>
+<style>
+  :root { --bg:#0e0d12; --panel:#17151d; --line:#2a2733; --text:#e9e6f0; --dim:#9a94a8; --acc:#b48cff; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:radial-gradient(ellipse at 40% 30%, #221d2e 0%, var(--bg) 65%); color:var(--text); font:13px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; overflow:hidden; }
+  #wrap { display:flex; height:100%; }
+  #stage { flex:1; position:relative; min-width:0; }
+  canvas { width:100%; height:100%; display:block; }
+  #hud { position:absolute; left:14px; bottom:12px; color:var(--dim); font-size:12px; }
+  #load { position:absolute; inset:0; display:grid; place-items:center; color:var(--dim); }
+  aside { width:300px; background:var(--panel); border-left:1px solid var(--line); overflow-y:auto; padding:14px 14px 40px; }
+  h1 { font-size:15px; margin:0 0 2px; letter-spacing:.3px; } .sub { color:var(--dim); margin:0 0 12px; font-size:12px; }
+  h2 { font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--dim); margin:16px 0 8px; }
+  .row { display:flex; flex-wrap:wrap; gap:6px; }
+  button { background:#221f2b; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:6px 10px; cursor:pointer; font:inherit; }
+  button:hover { border-color:#3d3849; } button.on { background:var(--acc); color:#17111f; border-color:var(--acc); }
+  label.s { display:grid; grid-template-columns:92px 1fr 34px; align-items:center; gap:6px; margin:3px 0; font-size:12px; }
+  label.s span:last-child { color:var(--dim); text-align:right; font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; accent-color:var(--acc); }
+  label.s.manual span:first-child { color:var(--acc); }
+  @media (max-width:760px) { #wrap { flex-direction:column; } aside { width:auto; height:42%; border-left:0; border-top:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage"><canvas id="c"></canvas><div id="load">Loading Maya…</div><div id="hud"></div></div>
+  <aside>
+    <h1>Maya</h1><p class="sub">Free WebGL mesh rig · 36 parts</p>
+    <h2>Behaviour</h2>
+    <div class="row">
+      <button id="bIdle" class="on">Idle life</button>
+      <button id="bFollow" class="on">Follow cursor</button>
+      <button id="bTalk">Talk demo</button>
+    </div>
+    <h2>Emotion</h2>
+    <div class="row" id="emo"></div>
+    <h2>Parameters <button id="bReset" style="float:right;padding:2px 8px;font-size:11px">Reset</button></h2>
+    <div id="sliders"></div>
+  </aside>
+</div>
+<script type="module">
+import { MayaRig, IdleDriver, PARAMS, EMOTIONS } from './maya-rig.js';
+const canvas = document.getElementById('c');
+const rig = new MayaRig(canvas, '.');
+await rig.load();
+document.getElementById('load').remove();
+const drv = new IdleDriver(rig);
+window.rig = rig; window.drv = drv;
+let idle = true, follow = true;
+const $ = (id) => document.getElementById(id);
+const tog = (b, v) => b.classList.toggle('on', v);
+$('bIdle').onclick = () => tog($('bIdle'), idle = !idle);
+$('bFollow').onclick = () => { tog($('bFollow'), follow = !follow); if (!follow) drv.lookAt(null); };
+$('bTalk').onclick = () => { drv.setTalking(!drv.talk); tog($('bTalk'), !!drv.talk); };
+for (const e of Object.keys(EMOTIONS)) {
+  const b = document.createElement('button'); b.textContent = e; if (e === 'neutral') b.classList.add('on');
+  b.onclick = () => { drv.setEmotion(e); document.querySelectorAll('#emo button').forEach((x) => tog(x, x === b)); };
+  $('emo').appendChild(b);
+}
+const sl = {};
+for (const [k, [mn, mx, def]] of Object.entries(PARAMS)) {
+  const l = document.createElement('label'); l.className = 's';
+  l.innerHTML = `<span>${k}</span><input type="range" min="${mn}" max="${mx}" step="0.01" value="${def}"><span>${def.toFixed(2)}</span>`;
+  const inp = l.querySelector('input'); inp.oninput = () => { drv.manual[k] = +inp.value; l.classList.add('manual'); };
+  sl[k] = { l, inp, out: l.lastElementChild }; $('sliders').appendChild(l);
+}
+$('bReset').onclick = () => { drv.manual = {}; for (const k in sl) sl[k].l.classList.remove('manual'); };
+canvas.addEventListener('pointermove', (e) => {
+  if (!follow) return; const r = canvas.getBoundingClientRect();
+  drv.lookAt(((e.clientX - r.left) / r.width - 0.5) * 2, -((e.clientY - r.top) / r.height - 0.22) * 2.2);
+});
+canvas.addEventListener('pointerleave', () => drv.lookAt(null));
+let last = performance.now(), fpsT = 0, frames = 0;
+function frame(now) {
+  const dt = (now - last) / 1000; last = now;
+  if (idle) drv.update(dt); else { for (const k in drv.manual) rig.set(k, drv.manual[k]); }
+  rig.update(dt); rig.render();
+  for (const k in sl) { const v = rig.get(k); if (!(k in drv.manual)) sl[k].inp.value = v; sl[k].out.textContent = v.toFixed(2); }
+  frames++; fpsT += dt; if (fpsT > 0.5) { $('hud').textContent = `${Math.round(frames / fpsT)} fps · move the cursor over her`; frames = 0; fpsT = 0; }
+  requestAnimationFrame(frame);
+}
+if (!window.__TEST__) requestAnimationFrame(frame);
+window.__ready = true;
+</script>
+</body>
+</html>
