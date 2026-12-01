@@ -8,6 +8,11 @@ export const PARAMS = {
   BrowL_Y: [-1, 1, 0], BrowR_Y: [-1, 1, 0], BrowForm: [-1, 1, 0],
   MouthOpen: [0, 1, 0], MouthForm: [-1, 1, 0], MouthWide: [-1, 1, 0],
   Blush: [0, 1, 0], ArmL_Pose: [0, 1, 0], ArmR_Pose: [0, 1, 0],
+  // arms (L = viewer's left = Maya's right hand). Up: upper arm swing (+ out), Bend: elbow (0 straight .. 1 = 155°),
+  // Fore: forearm toward the camera (foreshortening), Wrist: hand twist (+ inward)
+  ArmL_Up: [-1, 1, 0], ArmL_Bend: [0, 1, 0], ArmL_Fore: [0, 1, 0], ArmL_Wrist: [-1, 1, 0],
+  ArmR_Up: [-1, 1, 0], ArmR_Bend: [0, 1, 0], ArmR_Fore: [0, 1, 0], ArmR_Wrist: [-1, 1, 0],
+  Shrug: [0, 1, 0], ShirtTug: [0, 1, 0],
 };
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -27,6 +32,16 @@ function polyY(pts, x) { // piecewise-linear y(x) over sorted pts, clamped
   return pts[pts.length - 1][1];
 }
 const MOUTH = { x0: 992, x1: 1104, line: 610 };
+// arm joints (image px). dir: +1 when "inward" is +x
+export const ARM = {
+  L: { S: [540, 1110], E: [544, 1810], W: [440, 2405], C: [445, 2590], dir: 1 },
+  R: { S: [1530, 1110], E: [1522, 1810], W: [1620, 2405], C: [1615, 2590], dir: -1 },
+};
+for (const A of Object.values(ARM)) { const dx = A.W[0] - A.E[0], dy = A.W[1] - A.E[1], l = Math.hypot(dx, dy);
+  A.u = [dx / l, dy / l]; A.L2 = l; A.L1 = Math.hypot(A.E[0] - A.S[0], A.E[1] - A.S[1]); }
+const rotAbout = (x, y, c, a) => { const dx = x - c[0], dy = y - c[1], cs = Math.cos(a), sn = Math.sin(a);
+  return [c[0] + dx * cs - dy * sn, c[1] + dx * sn + dy * cs]; };
+const sAng = (ax, ay, bx, by) => Math.atan2(ax * by - ay * bx, ax * bx + ay * by); // signed angle a -> b
 const BROW_L = { x0: 902, x1: 996, cy: 382 }, BROW_R = { x0: 2088 - 996, x1: 2088 - 902, cy: 382 };
 
 // ---------- WebGL ----------
@@ -118,17 +133,60 @@ export class MayaRig {
     const rz = -P.BodyZ * 0.06 * w, dx = nx - 1048, dy = ny - 2250, c = Math.cos(rz), s = Math.sin(rz);
     out[0] = 1048 + dx * c - dy * s; out[1] = 2250 + dx * s + dy * c; }
 
-  _arm(x, y, side, out) { const P = this.p, t = this.time;
-    const pose = side === 'L' ? P.ArmL_Pose : P.ArmR_Pose, sg = side === 'L' ? 1 : -1;
-    const sh = side === 'L' ? [600, 1020] : [1496, 1020], el = side === 'L' ? [545, 1800] : [1550, 1800];
-    const a1 = sg * (pose * 0.10 + 0.0012 * Math.sin(t * 0.7 + (side === 'L' ? 0 : 2))) ;
-    const a2 = sg * pose * 0.12 * smooth(1700, 1900, y);
-    // elbow bend first (below elbow), then whole arm about shoulder
-    let dx = x - el[0], dy = y - el[1], c = Math.cos(a2), s = Math.sin(a2);
-    let px = el[0] + dx * c - dy * s, py = el[1] + dx * s + dy * c;
-    const wsh = smooth(1000, 1250, y);
-    dx = px - sh[0]; dy = py - sh[1]; c = Math.cos(a1 * wsh); s = Math.sin(a1 * wsh);
-    out[0] = sh[0] + dx * c - dy * s; out[1] = sh[1] + dx * s + dy * c; }
+  // ---------- arms: skinned 2-bone chain (upper arm -> forearm -> hand) ----------
+  _armAngles(side) { const P = this.p, A = ARM[side], d = A.dir, t = this.time;
+    const pose = P[`Arm${side}_Pose`];
+    return { up: d * (P[`Arm${side}_Up`] * 0.4 - pose * 0.1 + 0.0012 * Math.sin(t * 0.7 + (side === 'L' ? 0 : 2))),
+      bend: -d * (P[`Arm${side}_Bend`] * 2.7 + pose * 0.12), f: P[`Arm${side}_Fore`] * 0.6,
+      wr: -d * P[`Arm${side}_Wrist`] * 0.9, sh: P.Shrug * 16 }; }
+  // wF: forearm weight, wH: hand weight (linear-blend skinning keeps elbow / wrist bends smooth)
+  _armXf(x, y, side, wF, wH, out, ang) { const A = ARM[side], g = ang || this._armAngles(side);
+    let fx = x, fy = y, hx = x, hy = y;
+    if (wH > 0) { [hx, hy] = rotAbout(x, y, A.W, g.wr); const k = 1 + 0.18 * g.f;          // hand: twist + closer = bigger
+      hx = A.W[0] + (hx - A.W[0]) * k; hy = A.W[1] + (hy - A.W[1]) * k; }
+    const fore = (px, py) => { const dx = px - A.E[0], dy = py - A.E[1], al = dx * A.u[0] + dy * A.u[1];
+      const qx = dx - al * A.u[0], qy = dy - al * A.u[1], k = 1 - g.f, wk = 1 + 0.1 * g.f;   // foreshorten along the forearm
+      return rotAbout(A.E[0] + al * k * A.u[0] + qx * wk, A.E[1] + al * k * A.u[1] + qy * wk, A.E, g.bend); };
+    if (wF > 0) { [fx, fy] = fore(x, y); if (wH > 0) [hx, hy] = fore(hx, hy); }
+    let px = lerp(x, fx, wF), py = lerp(y, fy, wF);
+    if (wH > 0) { px = lerp(px, hx, wH); py = lerp(py, hy, wH); }
+    [px, py] = rotAbout(px, py, A.S, g.up);
+    out[0] = px; out[1] = py - g.sh; return out; }
+  // where the hand's palm centre is (rest space, before body sway) – for contacts like hair
+  handPoint(side) { const A = ARM[side]; return this._armXf(A.C[0], A.C[1], side, 1, 1, [0, 0]); }
+  wristPoint(side) { const A = ARM[side]; return this._armXf(A.W[0], A.W[1], side, 1, 1, [0, 0]); }
+  // 2-bone IK: put the wrist at (tx, ty) with forearm foreshortening f (0..1). Elbow stays on the outer side.
+  solveArm(side, tx, ty, fore = 0) { const A = ARM[side], d = A.dir, L1 = A.L1, L2 = A.L2 * (1 - fore * 0.6);
+    let vx = tx - A.S[0], vy = ty - A.S[1], D = Math.hypot(vx, vy);
+    const Dc = clamp(D, Math.abs(L1 - L2) + 1, L1 + L2 - 1); vx *= Dc / D; vy *= Dc / D;
+    const al = Math.acos(clamp((L1 * L1 + Dc * Dc - L2 * L2) / (2 * L1 * Dc), -1, 1));
+    let best = null;
+    for (const sg of [1, -1]) { const [ux, uy] = rotAbout(vx / Dc, vy / Dc, [0, 0], sg * al);
+      const ex = A.S[0] + ux * L1; if (!best || (d > 0 ? ex < best.ex : ex > best.ex)) best = { ux, uy, ex, ey: A.S[1] + uy * L1 }; }
+    const r0x = (A.E[0] - A.S[0]) / L1, r0y = (A.E[1] - A.S[1]) / L1;
+    const up = sAng(r0x, r0y, best.ux, best.uy);
+    const [f0x, f0y] = rotAbout(A.u[0], A.u[1], [0, 0], up);
+    const fx = A.S[0] + vx - best.ex, fy = A.S[1] + vy - best.ey;
+    const bend = sAng(f0x, f0y, fx, fy);
+    this.set(`Arm${side}_Up`, up / (d * 0.4)); this.set(`Arm${side}_Bend`, -bend / (d * 2.7)); this.set(`Arm${side}_Fore`, fore);
+    return { up: this.p[`Arm${side}_Up`], bend: this.p[`Arm${side}_Bend`] }; }
+
+  // torso extras: shirt tug, shrug, sleeves following the upper arms
+  _torso(x, y) { const P = this.p;
+    y += P.ShirtTug * 9 * smooth(1150, 1600, y) * smooth(1765, 1690, y);
+    y -= P.Shrug * 16 * smooth(1400, 1050, y) * clamp(Math.abs(x - 1048) / 380, 0, 1);
+    for (const sd of 'LR') { const w = smooth(980, 1290, y) * (sd === 'L' ? smooth(690, 590, x) : smooth(1400, 1500, x)) * 0.9;
+      if (w > 0) [x, y] = rotAbout(x, y, ARM[sd].S, this._armAngles(sd).up * w); }
+    return [x, y]; }
+
+  // hand-on-hair contact: set by the gesture player (anchor + offset in rest space)
+  _grabDisp(side, x, y, target) { const G = this.grab && this.grab[side]; if (!G || G.w <= 0 || G.target !== target) return [0, 0];
+    let w;
+    if (target === 'hair') w = Math.exp(-(((x - G.ax) / 95) ** 2)) * smooth(G.ay - 260, G.ay - 30, y) * smooth(G.ay + 520, G.ay + 200, y);
+    else if (target === 'chain') w = Math.exp(-(((x - G.ax) / 70) ** 2 + ((y - G.ay) / 110) ** 2)) * smooth(870, 960, y);
+    else w = 0.8 * Math.exp(-(((x - G.ax) / 75) ** 2 + ((y - G.ay) / 75) ** 2));          // shirt fabric pinch
+    w *= G.w; return [G.ox * w, G.oy * w]; }
+  _anyGrab(target, x, y) { const a = this._grabDisp('L', x, y, target), b = this._grabDisp('R', x, y, target); return [a[0] + b[0], a[1] + b[1]]; }
 
   // ---------- local face deformers (before head transform) ----------
   _eye(part, x, y, side) { const P = this.p;
@@ -216,7 +274,7 @@ export class MayaRig {
   // ---------- per-vertex pipeline ----------
   _deformPart(part) {
     const R = part.rest, O = part.pos, n = R.length, g = part.group, name = part.name, z = part.z;
-    const t1 = [0, 0], t2 = [0, 0];
+    const t1 = [0, 0], t2 = [0, 0], ang = { L: this._armAngles('L'), R: this._armAngles('R') };
     const eyeSide = /_(L|R)$/.test(name) && /Eye|Iris|Highlight|Lid/.test(name) ? name.slice(-1) : null;
     const mouth = /^(Lip|MouthInner|Teeth)/.test(name) || name === 'Face';
     const brow = name.startsWith('Brow') ? name.slice(-1) : null;
@@ -237,16 +295,23 @@ export class MayaRig {
         const key = g === 'hairBack' ? 'back' : (name.endsWith('L') ? 'sideL' : 'sideR');
         const d = g === 'hairBack' ? this._hairDisp(key, x, y, 650, 1760) : this._hairDisp(key, x, y, 560, 1760);
         x += d[0]; y += d[1];
+        if (g === 'hairSide') { const gd = this._grabDisp(name.slice(-1), x, y, 'hair'); x += gd[0]; y += gd[1];
+          y -= this.p.Shrug * 12 * smooth(1700, 1050, y) * smooth(600, 1000, y); }
         // side hair's top edge is a hard cut over BackHair: fade its parallax depth into BackHair's there (no step on turns)
         const zz = g === 'hairSide' ? lerp(this.byName.BackHair.z, z, smooth(part.y, part.y + 110, R[k + 1])) : z;
         this._head(x, y, zz, t1); this._body(t1[0], t1[1], zz, t1);
         this._body(x, y, zz, t2); const w = g === 'hairBack' ? smooth(1050, 640, y) : smooth(1000, 560, y);
         t2[0] = lerp(t2[0], t1[0], w); t2[1] = lerp(t2[1], t1[1], w);
       } else if (g === 'armL' || g === 'armR') {
-        this._arm(x, y, g.slice(-1), t1); this._body(t1[0], t1[1], 0, t2);
+        const sd = g.slice(-1), A = ARM[sd]; let wF, wH;
+        if (name.startsWith('UpperArm')) { wF = 0.85 * smooth(A.E[1] - 110, A.E[1] + 30, y); wH = 0; }
+        else if (name.startsWith('Elbow')) { wF = 0.5; wH = 0; }
+        else if (name.startsWith('Forearm')) { wF = 0.3 + 0.7 * smooth(A.E[1] - 40, A.E[1] + 90, y); wH = smooth(A.W[1] - 50, A.W[1] + 10, y); }
+        else { wF = 1; wH = smooth(A.W[1] - (name === 'Watch' ? 50 : 40), A.W[1] + (name === 'Watch' ? 10 : 20), y); }
+        this._armXf(x, y, sd, wF, wH, t1, ang[sd]); this._body(t1[0], t1[1], 0, t2);
       } else if (g === 'chain') {
-        const d = this._hairDisp('chain', x, y, 860, 1110); this._body(x + d[0], y + d[1], z, t2);
-      } else { this._body(x, y, z, t2); }
+        const d = this._hairDisp('chain', x, y, 860, 1110), gd = this._anyGrab('chain', x, y); this._body(x + d[0] + gd[0], y + d[1] + gd[1], z, t2);
+      } else { if (name === 'Body') { [x, y] = this._torso(x, y); const gd = this._anyGrab('shirt', x, y); x += gd[0]; y += gd[1]; } this._body(x, y, z, t2); }
       O[k] = t2[0]; O[k + 1] = t2[1];
     }
   }
@@ -301,8 +366,53 @@ export const EMOTIONS = {
 };
 
 // lip shapes: [MouthOpen, MouthWide (+ = wide/smile-ish, - = round)]
-export const VISEMES = { A: [0.85, 0.1], I: [0.35, 0.8], U: [0.3, -0.85], E: [0.5, 0.55], O: [0.65, -0.6], M: [0, 0], rest: [0.04, 0] };
+export const VISEMES = { A: [0.85, 0.1], I: [0.35, 0.8], U: [0.3, -0.85], E: [0.5, 0.55], O: [0.65, -0.6], M: [0, 0], F: [0.12, 0.35], rest: [0.04, 0] };
 const VISEME_POOL = ['A', 'A', 'E', 'E', 'I', 'O', 'U', 'M'];
+
+// ---------- gestures: keyframed clips (absolute for arm params, additive for the rest) ----------
+// keys: [[time, value], ...] eased (smoothstep) between keys. osc: wiggle on top. grab: hand pulls a hair lock.
+const K = (...pairs) => pairs;
+// pose helper: arm keys from [time, bend, fore, up, wrist] rows
+const arm = (side, rows) => ({ [`Arm${side}_Bend`]: rows.map((r) => [r[0], r[1]]), [`Arm${side}_Fore`]: rows.map((r) => [r[0], r[2]]),
+  [`Arm${side}_Up`]: rows.map((r) => [r[0], r[3]]), [`Arm${side}_Wrist`]: rows.map((r) => [r[0], r[4]]) });
+const hold = (a, b, v, d) => K([0, 0], [a, v], [b, v], [d, 0]);
+export const GESTURES = {
+  wave: { dur: 3.2, keys: arm('L', [[0, 0, 0, 0, 0], [0.6, 1, 0.5, 0.32, 0.25], [2.6, 1, 0.5, 0.32, 0.25], [3.2, 0, 0, 0, 0]]),
+    osc: [{ p: 'ArmL_Wrist', amp: 0.38, hz: 2.4, t0: 0.65, t1: 2.55 }, { p: 'ArmL_Bend', amp: 0.02, hz: 2.4, t0: 0.65, t1: 2.55 }],
+    add: { EyeSmile: hold(0.5, 2.8, 0.25, 3.2), MouthForm: hold(0.5, 2.8, 0.4, 3.2), HeadZ: hold(0.6, 2.6, 0.22, 3.2),
+      BrowL_Y: hold(0.5, 2.8, 0.35, 3.2), BrowR_Y: hold(0.5, 2.8, 0.35, 3.2), Blush: hold(0.6, 2.6, 0.2, 3.2) } },
+  hairTouch: { dur: 4.6, keys: arm('L', [[0, 0, 0, 0, 0], [0.95, 1, 0.55, 0.08, 0.5], [1.3, 1, 0.55, 0.08, 0.5], [2.7, 0.86, 0.7, 0.28, 0.6], [3.1, 0.82, 0.62, 0.22, 0.45], [4.6, 0, 0, 0, 0]]),
+    grab: { side: 'L', target: 'hair', t0: 1.05, t1: 2.8 },
+    add: { HeadZ: hold(1.0, 3.3, 0.2, 4.6), HeadX: hold(1.0, 3.3, -0.12, 4.6), EyeX: hold(0.8, 2.7, -0.55, 3.5), EyeY: hold(0.8, 2.7, -0.4, 3.5),
+      MouthForm: hold(1.2, 3.4, 0.3, 4.6), EyeSmile: hold(1.4, 3.4, 0.2, 4.6) } },
+  adjustShirt: { dur: 3.9, keys: { ...arm('L', [[0, 0, 0, 0, 0], [0.8, 0.7, 0.7, 0.3, 0], [1.35, 0.68, 0.7, 0.32, -0.25], [1.7, 0.7, 0.7, 0.3, 0], [2.05, 0.68, 0.7, 0.32, -0.25], [2.9, 0.7, 0.7, 0.3, 0], [3.9, 0, 0, 0, 0]]),
+      ...arm('R', [[0, 0, 0, 0, 0], [0.85, 0.7, 0.7, 0.3, 0], [1.35, 0.68, 0.7, 0.32, -0.25], [1.7, 0.7, 0.7, 0.3, 0], [2.05, 0.68, 0.7, 0.32, -0.25], [2.9, 0.7, 0.7, 0.3, 0], [3.9, 0, 0, 0, 0]]),
+      ShirtTug: K([0, 0], [1.0, 0], [1.35, 1], [1.7, 0.25], [2.05, 1], [2.6, 0], [3.9, 0]) },
+    add: { HeadY: hold(0.8, 2.6, -0.35, 3.4), EyeY: hold(0.7, 2.6, -0.8, 3.2), BodyY: K([0, 0], [1.35, -0.25], [1.7, 0], [2.05, -0.25], [2.6, 0]),
+      MouthForm: K([2.6, 0], [3.0, 0.3], [3.9, 0]) } },
+  adjustCollar: { dur: 3.4, keys: arm('L', [[0, 0, 0, 0, 0], [0.8, 1, 0, -0.2, 0.5], [1.2, 1, 0, -0.2, 0.5], [1.7, 0.97, 0.05, -0.14, 0.35], [2.3, 0.97, 0.05, -0.14, 0.35], [3.4, 0, 0, 0, 0]]),
+    grab: { side: 'L', target: 'shirt', t0: 1.15, t1: 2.35 },
+    add: { HeadZ: hold(0.7, 2.6, 0.25, 3.4), HeadX: hold(0.7, 2.6, -0.15, 3.4), EyeY: hold(0.6, 2.5, -0.7, 3.2), EyeX: hold(0.6, 2.5, -0.4, 3.2) } },
+  touchNecklace: { dur: 4.0, keys: arm('R', [[0, 0, 0, 0, 0], [0.9, 1, 0, -0.2, -0.1], [1.3, 1, 0, -0.2, -0.1], [2.0, 0.98, 0.04, -0.16, 0.15], [2.7, 1, 0, -0.2, -0.1], [4.0, 0, 0, 0, 0]]),
+    grab: { side: 'R', target: 'chain', t0: 1.2, t1: 2.9 },
+    add: { EyeY: hold(0.7, 2.8, -0.75, 3.5), EyeX: hold(0.7, 2.8, 0.2, 3.5), HeadY: hold(0.8, 2.8, -0.25, 3.6), MouthForm: hold(1.0, 3.0, 0.35, 4.0), Blush: hold(1.0, 3.0, 0.3, 4.0) } },
+  selfIntro: { dur: 3.2, keys: arm('R', [[0, 0, 0, 0, 0], [0.7, 0.96, 0.3, 0.08, 0.1], [2.4, 0.96, 0.3, 0.08, 0.1], [3.2, 0, 0, 0, 0]]),
+    add: { HeadZ: hold(0.7, 2.4, 0.15, 3.2), EyeSmile: hold(0.6, 2.6, 0.4, 3.2), MouthForm: hold(0.6, 2.6, 0.6, 3.2) } },
+  clasp: { dur: 4.6, keys: { ...arm('L', [[0, 0, 0, 0, 0], [0.8, 0.4, 0.45, 0.08, 0.2], [3.8, 0.4, 0.45, 0.08, 0.2], [4.6, 0, 0, 0, 0]]),
+      ...arm('R', [[0, 0, 0, 0, 0], [0.85, 0.4, 0.55, 0, -0.1], [3.8, 0.4, 0.55, 0, -0.1], [4.6, 0, 0, 0, 0]]) },
+    add: { HeadZ: hold(0.8, 3.7, 0.12, 4.6) } },
+  shrug: { dur: 2.2, keys: { Shrug: hold(0.45, 1.4, 1, 2.2), ...arm('L', [[0, 0, 0, 0, 0], [0.5, 0.3, 0.15, 0.25, -0.6], [1.4, 0.3, 0.15, 0.25, -0.6], [2.2, 0, 0, 0, 0]]),
+      ...arm('R', [[0, 0, 0, 0, 0], [0.5, 0.3, 0.15, 0.25, -0.6], [1.4, 0.3, 0.15, 0.25, -0.6], [2.2, 0, 0, 0, 0]]) },
+    add: { BrowL_Y: hold(0.4, 1.5, 0.8, 2.2), BrowR_Y: hold(0.4, 1.5, 0.8, 2.2), HeadZ: hold(0.45, 1.5, -0.3, 2.2),
+      MouthForm: hold(0.4, 1.5, -0.2, 2.2), MouthWide: hold(0.4, 1.5, 0.3, 2.2) } },
+  nod: { dur: 1.3, keys: {}, add: { HeadY: K([0, 0], [0.22, -0.55], [0.48, 0.1], [0.74, -0.45], [1.0, 0.05], [1.3, 0]), EyeSmile: hold(0.3, 1.0, 0.3, 1.3) } },
+  shake: { dur: 1.5, keys: {}, add: { HeadX: K([0, 0], [0.25, -0.5], [0.55, 0.5], [0.85, -0.45], [1.15, 0.3], [1.5, 0]), BrowForm: hold(0.3, 1.2, 0.5, 1.5) } },
+};
+const evalKeys = (keys, t) => { if (t <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) if (t <= keys[i][0]) { const [t0, v0] = keys[i - 1], [t1, v1] = keys[i];
+    const u = (t - t0) / Math.max(t1 - t0, 1e-6); return v0 + (v1 - v0) * u * u * (3 - 2 * u); }
+  return keys[keys.length - 1][1]; };
+const IDLE_GESTURES = ['hairTouch', 'adjustShirt', 'clasp', 'adjustCollar', 'touchNecklace', 'hairTouch'];
 
 export class IdleDriver {
   constructor(rig) {
@@ -310,12 +420,30 @@ export class IdleDriver {
     for (const k in PARAMS) this.cur[k] = rig.p[k];
     this.emotion = 'neutral'; this.intensity = 1; this.look = null; this.followHead = false; this.talk = 0; this.mouthLevel = null; this.viseme = null; this.audio = null; this.syl = VISEMES.rest; this.sylT = 0;
     this.nextBlink = 1.5; this.blinkT = -1; this.sacc = [0, 0]; this.nextSacc = 1; this.manual = {};
+    this.gesture = null; this.queue = []; this.autoGestures = true; this.nextIdleGesture = 9 + Math.random() * 8; this.nextBeat = 1;
+    this.onGesture = null; rig.grab = { L: null, R: null };
   }
+  // play a named gesture (or a clip object). Queued if one is already running.
+  play(name, opts = {}) { const clip = typeof name === 'string' ? GESTURES[name] : name; if (!clip) return false;
+    const g = { clip, name: typeof name === 'string' ? name : 'custom', t: 0, speed: opts.speed || 1 };
+    if (this.gesture && !opts.interrupt) this.queue.push(g); else { this._endGrab(); this.gesture = g; if (this.onGesture) this.onGesture(g.name); }
+    return true; }
+  stopGestures() { this.queue = []; this._endGrab(); this.gesture = null; }
+  get busy() { return !!this.gesture; }
+  _endGrab() { const G = this.rig.grab; for (const s of 'LR') if (G[s]) { // hand lets go: the lock springs back
+      const ph = this.rig.phys[s === 'L' ? 'sideL' : 'sideR']; if (ph) { ph.d[0] += G[s].ox * G[s].w * 0.6; ph.d[1] += G[s].oy * G[s].w * 0.3; }
+      G[s] = null; } }
+  _beatClip() { const side = Math.random() < 0.6 ? 'R' : 'L', b = 0.12 + Math.random() * 0.14, f = 0.08 + Math.random() * 0.12, w = (Math.random() - 0.3) * 0.5;
+    const d = 0.75 + Math.random() * 0.35;
+    return { dur: d, keys: { [`Arm${side}_Bend`]: K([0, 0], [d * 0.35, b], [d, 0]), [`Arm${side}_Fore`]: K([0, 0], [d * 0.35, f], [d, 0]),
+      [`Arm${side}_Wrist`]: K([0, 0], [d * 0.35, w], [d, 0]) }, add: {} }; }
   setEmotion(name, intensity = 1) { this.emotion = EMOTIONS[name] ? name : 'neutral'; this.intensity = intensity; }
   lookAt(nx, ny) { this.look = nx == null ? null : [clamp(nx, -1, 1), clamp(ny, -1, 1)]; } // normalized -1..1
   setTalking(on) { this.talk = on ? 1 : 0; }
   setMouthLevel(v) { this.mouthLevel = v; } // external lip-sync (0..1), null = auto
   setViseme(v, w = 1) { this.viseme = v && VISEMES[v] ? [VISEMES[v][0] * w, VISEMES[v][1] * w] : null; } // TTS phoneme timings
+  setVisemeMix(a, wa, b, wb) { const A = VISEMES[a] || VISEMES.rest, B = VISEMES[b] || VISEMES.rest;
+    this.viseme = [A[0] * wa + B[0] * wb, A[1] * wa + B[1] * wb]; }
   // Live lip-sync from any audio: pass an <audio>/<video> element or a WebAudio node (e.g. TTS output). Returns the AudioContext.
   attachAudio(source, ctx) {
     const ac = ctx || new AudioContext(), isNode = source instanceof AudioNode;
@@ -369,10 +497,28 @@ export class IdleDriver {
       tg.MouthOpen = Math.max(tg.MouthOpen, lip[0]);
       tg.MouthWide = clamp(tg.MouthWide * 0.3 + lip[1], -1, 1);
       tg.HeadY += 0.05 * lip[0]; }
+    // gestures: talk beats + idle gestures + the current clip
+    const speaking = !!(this.talk || this.viseme || (this.audio && lip && lip[0] > 0.05));
+    if (!this.gesture && this.queue.length) { this.gesture = this.queue.shift(); if (this.onGesture) this.onGesture(this.gesture.name); }
+    if (!this.gesture && speaking && (this.nextBeat -= dt) <= 0) { this.gesture = { clip: this._beatClip(), name: 'beat', t: 0, speed: 1 }; this.nextBeat = 0.6 + Math.random() * 1.6; }
+    if (!this.gesture && !speaking && this.autoGestures && (this.nextIdleGesture -= dt) <= 0) {
+      this.play(IDLE_GESTURES[(Math.random() * IDLE_GESTURES.length) | 0]); this.nextIdleGesture = 14 + Math.random() * 14; }
+    if (this.gesture) { const G = this.gesture, C = G.clip; G.t += dt * G.speed; const gt = G.t;
+      for (const k in C.keys) tg[k] = evalKeys(C.keys[k], gt);
+      for (const k in (C.add || {})) tg[k] += evalKeys(C.add[k], gt);
+      for (const o of (C.osc || [])) if (gt > o.t0 && gt < o.t1) { const e = Math.min(1, (gt - o.t0) / 0.25, (o.t1 - gt) / 0.25);
+        tg[o.p] += o.amp * e * Math.sin((gt - o.t0) * o.hz * Math.PI * 2); }
+      if (C.grab) { const s = C.grab.side, R = this.rig;
+        if (gt >= C.grab.t0 && gt < C.grab.t1) { const hp = R.handPoint(s);
+          if (!R.grab[s]) R.grab[s] = { ax: hp[0], ay: hp[1], ox: 0, oy: 0, w: 0, target: C.grab.target || 'hair' };
+          const g = R.grab[s]; g.ox = hp[0] - g.ax; g.oy = hp[1] - g.ay; g.w = Math.min(1, (gt - C.grab.t0) / 0.15); }
+        else if (gt >= C.grab.t1 && R.grab[s]) this._endGrab(); }
+      if (gt >= C.dur) { this._endGrab(); this.gesture = null; } }
+    tg.EyeSmile = Math.min(tg.EyeSmile, 0.8);
     for (const k in this.manual) tg[k] = this.manual[k];
     // smoothing (critically-damped-ish)
     for (const k in tg) { // jaw opens fast, closes slower; lip shape in between
-      const rate = k === 'MouthOpen' ? (tg[k] > this.cur[k] ? 30 : 14) : k === 'MouthWide' ? 16 : (k.startsWith('Eye') ? 18 : 6);
+      const rate = k === 'MouthOpen' ? (tg[k] > this.cur[k] ? 30 : 14) : k === 'MouthWide' ? 16 : (k.startsWith('Eye') ? 18 : (k.startsWith('Arm') || k === 'ShirtTug' || k === 'Shrug') ? 14 : 6);
       this.cur[k] = lerp(this.cur[k], tg[k], 1 - Math.exp(-dt * rate)); r.set(k, this.cur[k]); }
     // blinking (overrides open)
     if ((this.nextBlink -= dt) <= 0 && this.blinkT < 0) { this.blinkT = 0; this.nextBlink = (this.talk ? 3 : 2) + Math.random() * 4; this.double = Math.random() < 0.15; }

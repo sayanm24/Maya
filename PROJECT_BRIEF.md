@@ -42,13 +42,14 @@ Physics: hair groups, FaceStrand, Chain/Pendant
 - [x] Rig fixes (Dec 1): right eye was baked into Bangs/FaceStrand (froze blink/gaze) -> scripts/fix_eye_overlap.py; head-turn warp no longer folds (far side squash ~28% -> ~11%, tune `rig.turnFollow`); side-hair step on turns fixed; lip sync: visemes + live audio analysis
 - [x] Rig fixes 2 (Dec 1): cursor moves only the irises (`drv.followHead=true` for old head-follow); right eye area re-toned (no patch on blink); lid layers cleaned (no iris edge/drip); skirt hem + side seams + watch box cleaned; arm sway reduced (was exposing arm painted in Body/Skirt)
 - [x] Art fixes 3 (Dec 1): neck (side-hair skin/collar/chain moved into Neck/Body, under-jaw smoothed, Bangs bottom feathered), dark seam lines on arms fixed (3px bleed under overlapping layers), thigh triangle under hem closed, collar hair remnants inpainted
+- [x] Talking demo (Dec 1): chat (Claude brain in artifact / Ollama locally / scripted), Claude or browser voice with text-driven lip sync (voice.js), mic, captions; arm rig (Up/Bend/Fore/Wrist per arm, IK, elbow caps, sleeve follow), gestures: wave, hairTouch, adjustShirt, adjustCollar, touchNecklace, selfIntro, clasp, shrug, nod, shake + talk beats + idle gestures
 - [ ] Codex Phase 0: wrap rig in React <Avatar/> inside Tauri
 - [ ] Codex Phases 1–4: app, brain, voice, emotions
 
 ## Next steps
 1. Run CODEX_PROMPT.md Phase 0 now, in parallel with the art work.
 2. Tune rig feel in rig/maya-rig.js (ranges, physics k/c) if needed.
-3. Arm poses (chin-rest, wave) need new drawn arm layers; for now rig only a small arm swing.
-Pipeline scripts: scripts/layers.py (masks and fills), export_psd.py (PSD and PNG export), fix_eye_overlap.py -> fix_lids_skirt.py -> fix_body_seams.py (run all on fresh PNG export; body_seams also edits rig.json Neck bbox).
-Lip sync API (IdleDriver): attachAudio(<audio> or TTS AudioNode), setViseme('A|E|I|O|U|M'), setMouthLevel, setTalking.
+3. Hands are one drawn pose (relaxed); new hand art (open palm, fist) would make waves/grabs perfect.
+Pipeline scripts: scripts/layers.py (masks and fills), export_psd.py (PSD and PNG export), fix_eye_overlap -> fix_lids_skirt -> fix_body_seams -> fix_arms (run all on fresh PNG export; they edit rig.json).
+API: drv.play('wave'), drv.setEmotion(), drv.attachAudio(node), drv.setViseme(); voice.js Speaker/LipSync; rig.solveArm(side,x,y,fore).
 Open: small collar/neck-side seams only at big head turns (HeadX > ~0.3).

@@ -3,89 +3,249 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Maya — live rig</title>
+<title>Maya — talk to her</title>
 <style>
-  :root { --bg:#0e0d12; --panel:#17151d; --line:#2a2733; --text:#e9e6f0; --dim:#9a94a8; --acc:#b48cff; }
-  * { box-sizing:border-box; }
-  html,body { margin:0; height:100%; background:radial-gradient(ellipse at 40% 30%, #221d2e 0%, var(--bg) 65%); color:var(--text); font:13px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; overflow:hidden; }
-  #wrap { display:flex; height:100%; }
-  #stage { flex:1; position:relative; min-width:0; }
-  canvas { width:100%; height:100%; display:block; }
-  #hud { position:absolute; left:14px; bottom:12px; color:var(--dim); font-size:12px; }
-  #load { position:absolute; inset:0; display:grid; place-items:center; color:var(--dim); }
-  aside { width:300px; background:var(--panel); border-left:1px solid var(--line); overflow-y:auto; padding:14px 14px 40px; }
-  h1 { font-size:15px; margin:0 0 2px; letter-spacing:.3px; } .sub { color:var(--dim); margin:0 0 12px; font-size:12px; }
-  h2 { font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--dim); margin:16px 0 8px; }
-  .row { display:flex; flex-wrap:wrap; gap:6px; }
-  button { background:#221f2b; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:6px 10px; cursor:pointer; font:inherit; }
-  button:hover { border-color:#3d3849; } button.on { background:var(--acc); color:#17111f; border-color:var(--acc); }
-  label.s { display:grid; grid-template-columns:92px 1fr 34px; align-items:center; gap:6px; margin:3px 0; font-size:12px; }
-  label.s span:last-child { color:var(--dim); text-align:right; font-variant-numeric:tabular-nums; }
-  input[type=range] { width:100%; accent-color:var(--acc); }
-  label.s.manual span:first-child { color:var(--acc); }
-  @media (max-width:760px) { #wrap { flex-direction:column; } aside { width:auto; height:42%; border-left:0; border-top:1px solid var(--line); } }
+/* VOICE: calm, personal, a little cinematic — an assistant you talk to, not a dashboard
+   IDEA: a dim studio with one warm key light on Maya; the chat is a slim notebook beside her
+   PICTURE: Maya herself, full height, living (breath, blinks, gestures, lip sync)
+   COLOUR+TYPE: night violet ground, soft lilac accent, warm skin light; Manrope for UI
+   LAYOUT: stage left, conversation right; on phones the stage on top and the chat below */
+:root{color-scheme:dark;--bg:#0d0c11;--panel:#15131b;--line:#29252f;--ink:#ece8f3;--dim:#9b94a9;--acc:#c4a6ff;--acc2:#ffb8c9;--me:#262133}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.5 Manrope,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+#app{display:grid;grid-template-columns:minmax(0,1fr) 390px;height:100%}
+#stage{position:relative;background:radial-gradient(ellipse 55% 60% at 50% 32%,#2a2236 0%,#16131d 55%,var(--bg) 100%)}
+#stage::after{content:"";position:absolute;inset:auto 0 0;height:18%;background:linear-gradient(transparent,rgba(13,12,17,.85));pointer-events:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#load{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim)}
+#cap{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);max-width:min(680px,86%);text-align:center;font-size:17px;line-height:1.45;
+  padding:8px 16px;border-radius:12px;background:rgba(13,12,17,.62);backdrop-filter:blur(6px);z-index:2;opacity:0;transition:opacity .25s}
+#cap.on{opacity:1}
+#start{position:absolute;inset:0;display:grid;place-items:center;z-index:3;background:rgba(13,12,17,.25)}
+#start button{font-family:inherit;font-weight:600;font-size:17px;line-height:1;padding:16px 26px;border-radius:999px;border:0;background:var(--acc);color:#1b1326;cursor:pointer;box-shadow:0 10px 40px rgba(196,166,255,.35)}
+#start p{margin:12px 0 0;color:var(--dim);font-size:14px;text-align:center}
+aside{display:flex;flex-direction:column;background:var(--panel);border-left:1px solid var(--line);height:100%}
+header{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0;font-weight:700}
+.pill{margin-left:auto;display:flex;align-items:center;gap:7px;font-size:13px;color:var(--dim);padding:4px 10px;border:1px solid var(--line);border-radius:999px}
+.dot{width:8px;height:8px;border-radius:50%;background:#5c566a}
+.pill[data-s=speaking] .dot{background:var(--acc2);animation:pulse 1s infinite}.pill[data-s=thinking] .dot{background:var(--acc);animation:pulse .6s infinite}
+.pill[data-s=listening] .dot{background:#7fe0b0;animation:pulse .8s infinite}
+@keyframes pulse{50%{opacity:.35}}
+#log{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:88%;padding:9px 13px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.maya{background:#1e1a27;border:1px solid var(--line);border-top-left-radius:4px}
+.msg.me{align-self:flex-end;background:var(--me);border-top-right-radius:4px}
+.msg small{display:block;color:var(--dim);font-size:12px;margin-top:3px}
+.typing{color:var(--dim);font-size:14px;padding-left:4px}
+#chips{display:flex;gap:6px;overflow-x:auto;padding:0 16px 10px;scrollbar-width:none}
+#chips button{flex:none}
+#composer{display:flex;gap:8px;padding:10px 16px 14px;border-top:1px solid var(--line);align-items:flex-end}
+textarea{flex:1;resize:none;height:44px;max-height:120px;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:#0f0e14;color:var(--ink);font-family:inherit;font-size:16px;line-height:1.35}
+textarea:focus,button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button{font:inherit;font-size:14px;color:var(--ink);background:#211d2a;border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer;min-height:40px}
+button:hover{border-color:#433c52}button.on{background:var(--acc);color:#1b1326;border-color:var(--acc)}
+.icon{width:44px;height:44px;padding:0;display:grid;place-items:center;flex:none}
+.icon svg{width:20px;height:20px}
+#mic.on{background:#7fe0b0;border-color:#7fe0b0;color:#10241a}
+#send{background:var(--acc);color:#1b1326;border-color:var(--acc)}
+details{border-top:1px solid var(--line)}
+summary{cursor:pointer;padding:11px 16px;color:var(--dim);font-size:14px;list-style:none}
+summary::after{content:"＋";float:right}details[open] summary::after{content:"－"}
+.sect{padding:0 16px 12px}
+.sect h3{font-size:13px;font-weight:600;color:var(--dim);margin:8px 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+.row button{min-height:36px;padding:6px 11px;font-size:13px}
+.panel-scroll{max-height:38vh;overflow-y:auto}
+select{font:inherit;font-size:14px;background:#0f0e14;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px}
+label.s{display:grid;grid-template-columns:96px 1fr 38px;align-items:center;gap:6px;margin:2px 0;font-size:12px;color:var(--dim)}
+label.s span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+label.s.manual span:first-child{color:var(--acc)}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.note{font-size:12px;color:var(--dim);margin:6px 0 0}
+@media (max-width:760px){#app{grid-template-columns:1fr;grid-template-rows:52% 48%}aside{border-left:0;border-top:1px solid var(--line);height:auto;min-height:0}#cap{font-size:15px;bottom:12px}}
+@media (prefers-reduced-motion:reduce){.dot{animation:none!important}}
 </style>
 </head>
 <body>
-<div id="wrap">
-  <div id="stage"><canvas id="c"></canvas><div id="load">Loading Maya…</div><div id="hud"></div></div>
+<div id="app">
+  <div id="stage">
+    <canvas id="c" aria-label="Maya, an animated avatar"></canvas>
+    <div id="load">Loading Maya…</div>
+    <div id="cap" aria-live="polite"></div>
+    <div id="start" hidden><div><button id="go">Talk to Maya</button><p>She'll say hello — turn your sound on.</p></div></div>
+  </div>
   <aside>
-    <h1>Maya</h1><p class="sub">Free WebGL mesh rig · 36 parts</p>
-    <h2>Behaviour</h2>
-    <div class="row">
-      <button id="bIdle" class="on">Idle life</button>
-      <button id="bFollow" class="on">Follow cursor</button>
-      <button id="bTalk">Talk demo</button>
+    <header><h1>Maya</h1><span class="note" id="brainNote"></span><div class="pill" id="pill" data-s="idle"><span class="dot"></span><span id="stxt">idle</span></div></header>
+    <div id="log" aria-live="polite"></div>
+    <div id="chips"></div>
+    <div id="composer">
+      <button class="icon" id="mic" title="Speak" aria-label="Speak to Maya" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <textarea id="txt" placeholder="Say something to Maya…" aria-label="Message"></textarea>
+      <button class="icon" id="send" title="Send" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12l16-8-6 16-2-7-8-1z"/></svg></button>
     </div>
-    <h2>Emotion</h2>
-    <div class="row" id="emo"></div>
-    <h2>Parameters <button id="bReset" style="float:right;padding:2px 8px;font-size:11px">Reset</button></h2>
-    <div id="sliders"></div>
+    <details id="more">
+      <summary>Moves, mood, voice &amp; rig</summary>
+      <div class="panel-scroll">
+        <div class="sect"><h3>Moves</h3><div class="row" id="moves"></div></div>
+        <div class="sect"><h3>Mood</h3><div class="row" id="emo"></div></div>
+        <div class="sect"><h3>Voice</h3><div class="row">
+          <select id="voice" aria-label="Voice"><option value="airy">Airy</option><option value="buttery">Buttery</option><option value="glassy">Glassy</option><option value="rounded">Rounded</option></select>
+          <select id="rate" aria-label="Speed"><option value="0.9">Slow</option><option value="1" selected>Normal</option><option value="1.12">Quick</option></select>
+          <button id="mute">Mute</button></div><p class="note" id="voiceNote"></p></div>
+        <div class="sect"><h3>Life</h3><div class="row"><button id="bAuto" class="on">Idle gestures</button><button id="bFollow" class="on">Eyes follow cursor</button></div></div>
+        <div class="sect"><h3>Rig parameters <button id="bReset" style="min-height:28px;padding:2px 8px;font-size:12px;float:right">Reset</button></h3><div id="sliders"></div></div>
+      </div>
+    </details>
   </aside>
 </div>
 <script type="module">
-import { MayaRig, IdleDriver, PARAMS, EMOTIONS } from './maya-rig.js';
-const canvas = document.getElementById('c');
-const rig = new MayaRig(canvas, '.');
-await rig.load();
-document.getElementById('load').remove();
-const drv = new IdleDriver(rig);
-window.rig = rig; window.drv = drv;
-let idle = true, follow = true;
+import { MayaRig, IdleDriver, PARAMS, EMOTIONS, GESTURES } from './maya-rig.js';
+import { LipSync, Speaker } from './voice.js';
+{
 const $ = (id) => document.getElementById(id);
-const tog = (b, v) => b.classList.toggle('on', v);
-$('bIdle').onclick = () => tog($('bIdle'), idle = !idle);
-$('bFollow').onclick = () => { tog($('bFollow'), follow = !follow); if (!follow) drv.lookAt(null); };
-$('bTalk').onclick = () => { drv.setTalking(!drv.talk); tog($('bTalk'), !!drv.talk); };
-for (const e of Object.keys(EMOTIONS)) {
-  const b = document.createElement('button'); b.textContent = e; if (e === 'neutral') b.classList.add('on');
-  b.onclick = () => { drv.setEmotion(e); document.querySelectorAll('#emo button').forEach((x) => tog(x, x === b)); };
-  $('emo').appendChild(b);
+const rig = new MayaRig($('c'), '.');
+await rig.load();
+rig.view = { x0: 300, y0: 0, x1: 1750, y1: 3072 };
+$('load').remove();
+const drv = new IdleDriver(rig), lip = new LipSync(drv);
+window.rig = rig; window.drv = drv; window.lip = lip;
+
+// ---------- capabilities (Claude brain / voice / mic when this runs as a Claude artifact) ----------
+const use = (n) => (window.claude && window.claude.use ? window.claude.use(n).catch(() => null) : Promise.resolve(null));
+let sample = null, tts = null, dict = null;
+const speaker = new Speaker(lip, { onState: (s) => { if (s === 'speaking') status('speaking'); else if (state === 'speaking') status('idle'); } });
+const ready = Promise.all([use('sample'), use('tts'), use('dictation')]).then(([s, t, d]) => {
+  sample = s; tts = t; dict = d;
+  if (t) { speaker.tts = t; t.onLine(({ id }) => { const L = speaker.lines && speaker.lines[id]; if (L) { if (lip.line) lip.end(); lip.begin(L); caption(L); } });
+    t.onPosition(({ ms }) => lip.position(ms)); t.onState(({ state: st }) => { if (st === 'idle') { lip.end(); caption(''); } }); }
+  $('mic').hidden = !(d || SR);
+  $('brainNote').textContent = s ? '' : (isLocal ? 'local' : 'offline brain');
+  $('voiceNote').textContent = t ? 'Claude voice' : ('speechSynthesis' in window ? 'Browser voice' : 'No voice here — text only');
+});
+
+// ---------- UI helpers ----------
+let state = 'idle';
+function status(s) { state = s; $('pill').dataset.s = s; $('stxt').textContent = s; }
+function caption(t) { $('cap').textContent = t; $('cap').classList.toggle('on', !!t); }
+function add(who, text, meta) { const d = document.createElement('div'); d.className = `msg ${who}`; d.textContent = text;
+  if (meta) { const m = document.createElement('small'); m.textContent = meta; d.appendChild(m); }
+  $('log').appendChild(d); $('log').scrollTop = 1e9; return d; }
+
+// ---------- brain: Claude (artifact) > Ollama (local) > scripted ----------
+const MOVES = { wave: 'greeting or goodbye', selfIntro: 'hand on chest, talking about herself', hairTouch: 'touches her hair — playful, shy or relaxed',
+  adjustCollar: 'adjusts her collar — getting serious, ready', adjustShirt: 'smooths her shirt — composing herself, "let\'s get to work"',
+  touchNecklace: 'touches her necklace — thoughtful, a bit shy', clasp: 'hands together — polite, listening', shrug: 'not sure / oh well',
+  nod: 'agreeing', shake: 'disagreeing / no' };
+const SYS = `You are Maya, the personal AI manager of Sayan (a full-stack developer in Kolkata). You live as an animated 2D avatar on his PC.
+Personality: warm, sharp, a little playful, professional; you keep him organised and motivated. You speak out loud, so reply in 1-3 short natural sentences, no lists, no markdown, no emoji.
+Reply in the user's language (English, Hindi or Hinglish).
+Return ONLY JSON: {"say": "...", "emotion": one of ${JSON.stringify(Object.keys(EMOTIONS))}, "gesture": one of ${JSON.stringify(Object.keys(MOVES))} or "none"}.
+Gestures: ${Object.entries(MOVES).map(([k, v]) => `${k} = ${v}`).join('; ')}. Use a gesture only when it fits (about half the time).`;
+const hist = [];
+const isLocal = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+const parse = (t) => { const m = String(t).match(/\{[\s\S]*\}/); try { const j = JSON.parse(m ? m[0] : t); return { say: String(j.say || '').trim(), emotion: j.emotion, gesture: j.gesture }; } catch { return { say: String(t).trim() }; } };
+async function think(text) {
+  const convo = hist.slice(-12).map((h) => `${h.r === 'u' ? 'User' : 'Maya'}: ${h.t}`).join('\n');
+  const prompt = `${SYS}\n\nConversation so far:\n${convo || '(new conversation)'}\n\nUser: ${text}\nMaya (JSON):`;
+  if (sample) { try { const r = await sample(prompt, { cache: false }); return parse(r.text); } catch (e) { if (e && e.code === 'not_granted') sample = null; } }
+  if (isLocal) { try { const ctl = new AbortController(); setTimeout(() => ctl.abort(), 30000);
+      const r = await fetch('http://localhost:11434/api/chat', { method: 'POST', signal: ctl.signal, body: JSON.stringify({ model: new URLSearchParams(location.search).get('model') || 'llama3.1', stream: false, format: 'json',
+        messages: [{ role: 'system', content: SYS }, ...hist.slice(-12).map((h) => ({ role: h.r === 'u' ? 'user' : 'assistant', content: h.t })), { role: 'user', content: text }] }) });
+      if (r.ok) return parse((await r.json()).message.content); } catch {} }
+  return scripted(text);
 }
+function scripted(t) { const s = t.toLowerCase();
+  if (/\b(hi|hello|hey|namaste)\b|नमस्ते/.test(s)) return { say: "Hi Sayan! I'm here and ready. What are we working on today?", emotion: 'happy', gesture: 'wave' };
+  if (/who are you|your name|introduce/.test(s)) return { say: "I'm Maya, your personal AI manager. I keep your projects, plans and deadlines in order.", emotion: 'happy', gesture: 'selfIntro' };
+  if (/thank/.test(s)) return { say: 'Anytime. That is literally my job, and I enjoy it.', emotion: 'happy', gesture: 'nod' };
+  if (/bye|good night/.test(s)) return { say: 'Bye for now! Get some rest, we pick it up tomorrow.', emotion: 'happy', gesture: 'wave' };
+  if (/pretty|beautiful|cute/.test(s)) return { say: 'Oh, stop it. Flattery will not move your deadlines.', emotion: 'shy', gesture: 'hairTouch' };
+  if (/plan|task|work|todo/.test(s)) return { say: "Let's get to work. Tell me the three things that matter most today and I'll line them up.", emotion: 'neutral', gesture: 'adjustShirt' };
+  return { say: "My brain isn't connected here, so I can only chat a little. Open me in Claude, or run Ollama locally, and I can really talk.", emotion: 'thinking', gesture: 'shrug' }; }
+
+let busy = false, moodTimer = 0;
+async function send(text) {
+  text = text.trim(); if (!text || busy) return; busy = true; $('txt').value = ''; speaker.stop(); caption('');
+  add('me', text); hist.push({ r: 'u', t: text }); status('thinking'); drv.setEmotion('thinking', 0.55);
+  const typing = document.createElement('div'); typing.className = 'typing'; typing.textContent = 'Maya is thinking…'; $('log').appendChild(typing); $('log').scrollTop = 1e9;
+  const r = await think(text); typing.remove(); busy = false;
+  if (!r.say) { status('idle'); drv.setEmotion('neutral'); return; }
+  hist.push({ r: 'm', t: r.say });
+  await reply(r);
+}
+let replyTok = 0;
+async function reply(r) {
+  const my = ++replyTok; add('maya', r.say);
+  drv.setEmotion(EMOTIONS[r.emotion] ? r.emotion : 'neutral', 0.85); clearTimeout(moodTimer);
+  if (r.gesture && GESTURES[r.gesture]) drv.play(r.gesture, { interrupt: true });
+  if (!tts) caption(r.say);
+  await speaker.say(r.say);
+  if (my !== replyTok) return;                       // a newer reply took over
+  caption(''); status('idle'); moodTimer = setTimeout(() => drv.setEmotion('neutral'), 2500);
+}
+
+// ---------- start (audio needs a click first) ----------
+$('start').hidden = false;
+$('go').onclick = async () => { $('start').remove(); await ready;
+  hist.push({ r: 'm', t: "Hi! I'm Maya, your personal AI manager." });
+  reply({ say: "Hi! I'm Maya, your personal AI manager. Talk to me, or type below — I'm listening.", emotion: 'happy', gesture: 'wave' }); };
+for (const c of ['Introduce yourself', 'Plan my day', 'Tell me a fun fact', 'Do you like your outfit?', 'मुझसे हिंदी में बात करो'])
+  { const b = document.createElement('button'); b.textContent = c; b.onclick = () => send(c); $('chips').appendChild(b); }
+$('send').onclick = () => send($('txt').value);
+$('txt').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send($('txt').value); } });
+
+// ---------- mic: Claude dictation > browser speech recognition ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition; let rec = null, listening = false, heard = '';
+function micOn(on) { listening = on; $('mic').classList.toggle('on', on); if (on) status('listening'); else if (state === 'listening') status('idle'); }
+$('mic').onclick = () => {
+  if (listening) { if (dict) dict.stop().catch(() => {}); else if (rec) rec.stop(); return; }
+  speaker.stop(); heard = '';
+  if (dict) { dict.start().catch(() => micOn(false)); micOn(true); return; }
+  if (SR) { rec = new SR(); rec.interimResults = true; rec.lang = navigator.language || 'en-IN';
+    rec.onresult = (e) => { let f = '', p = ''; for (const r of e.results) (r.isFinal ? (f += r[0].transcript) : (p += r[0].transcript)); heard = f; $('txt').value = f + p; };
+    rec.onend = () => { micOn(false); if ($('txt').value.trim()) send($('txt').value); }; rec.start(); micOn(true); }
+};
+ready.then(() => { if (!dict) return;
+  dict.onPartial(({ text }) => { $('txt').value = (heard + ' ' + text).trim(); });
+  dict.onFinal(({ text }) => { heard = (heard + ' ' + text).trim(); $('txt').value = heard; });
+  dict.onState(({ state: st }) => { if (st === 'listening') micOn(true); else { micOn(false); if ($('txt').value.trim()) send($('txt').value); } }); });
+
+// ---------- moves / mood / voice / rig controls ----------
+const LABEL = { wave: 'Wave', hairTouch: 'Touch hair', adjustShirt: 'Fix shirt', adjustCollar: 'Fix collar', touchNecklace: 'Necklace', selfIntro: 'Hand on heart', clasp: 'Hands together', shrug: 'Shrug', nod: 'Nod', shake: 'Shake head' };
+for (const [k, v] of Object.entries(LABEL)) { const b = document.createElement('button'); b.textContent = v; b.onclick = () => drv.play(k, { interrupt: true }); $('moves').appendChild(b); }
+for (const e of Object.keys(EMOTIONS)) { const b = document.createElement('button'); b.textContent = e; b.onclick = () => { clearTimeout(moodTimer); drv.setEmotion(e);
+  document.querySelectorAll('#emo button').forEach((x) => x.classList.toggle('on', x === b)); }; $('emo').appendChild(b); }
+const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+if (store.get('maya.voice')) $('voice').value = store.get('maya.voice');
+speaker.voice = $('voice').value; $('voice').onchange = () => { speaker.voice = $('voice').value; store.set('maya.voice', speaker.voice); };
+$('rate').onchange = () => { speaker.rate = +$('rate').value; };
+$('mute').onclick = () => { speaker.muted = !speaker.muted; $('mute').classList.toggle('on', speaker.muted); if (speaker.muted) speaker.stop(); };
+let follow = true;
+$('bAuto').onclick = () => { drv.autoGestures = !drv.autoGestures; $('bAuto').classList.toggle('on', drv.autoGestures); };
+$('bFollow').onclick = () => { follow = !follow; $('bFollow').classList.toggle('on', follow); if (!follow) drv.lookAt(null); };
 const sl = {};
 for (const [k, [mn, mx, def]] of Object.entries(PARAMS)) {
   const l = document.createElement('label'); l.className = 's';
-  l.innerHTML = `<span>${k}</span><input type="range" min="${mn}" max="${mx}" step="0.01" value="${def}"><span>${def.toFixed(2)}</span>`;
-  const inp = l.querySelector('input'); inp.oninput = () => { drv.manual[k] = +inp.value; l.classList.add('manual'); };
-  sl[k] = { l, inp, out: l.lastElementChild }; $('sliders').appendChild(l);
+  const a = document.createElement('span'), inp = document.createElement('input'), o = document.createElement('span');
+  a.textContent = k; o.textContent = def.toFixed(2); Object.assign(inp, { type: 'range', min: mn, max: mx, step: 0.01, value: def });
+  inp.oninput = () => { drv.manual[k] = +inp.value; l.classList.add('manual'); };
+  l.append(a, inp, o); sl[k] = { l, inp, o }; $('sliders').appendChild(l);
 }
 $('bReset').onclick = () => { drv.manual = {}; for (const k in sl) sl[k].l.classList.remove('manual'); };
-canvas.addEventListener('pointermove', (e) => {
-  if (!follow) return; const r = canvas.getBoundingClientRect();
-  drv.lookAt(((e.clientX - r.left) / r.width - 0.5) * 2, -((e.clientY - r.top) / r.height - 0.22) * 2.2);
-});
-canvas.addEventListener('pointerleave', () => drv.lookAt(null));
-let last = performance.now(), fpsT = 0, frames = 0;
-function frame(now) {
-  const dt = (now - last) / 1000; last = now;
-  if (idle) drv.update(dt); else { for (const k in drv.manual) rig.set(k, drv.manual[k]); }
-  rig.update(dt); rig.render();
-  for (const k in sl) { const v = rig.get(k); if (!(k in drv.manual)) sl[k].inp.value = v; sl[k].out.textContent = v.toFixed(2); }
-  frames++; fpsT += dt; if (fpsT > 0.5) { $('hud').textContent = `${Math.round(frames / fpsT)} fps · move the cursor over her`; frames = 0; fpsT = 0; }
-  requestAnimationFrame(frame);
-}
+$('c').addEventListener('pointermove', (e) => { if (!follow) return; const r = $('c').getBoundingClientRect();
+  drv.lookAt(((e.clientX - r.left) / r.width - 0.5) * 2.2, -((e.clientY - r.top) / r.height - 0.2) * 2.4); });
+$('c').addEventListener('pointerleave', () => drv.lookAt(null));
+
+// ---------- loop ----------
+let last = performance.now();
+function frame(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  lip.update(); drv.update(dt); rig.update(dt); rig.render();
+  if ($('more').open) for (const k in sl) { const v = rig.get(k); if (!(k in drv.manual)) sl[k].inp.value = v; sl[k].o.textContent = v.toFixed(2); }
+  requestAnimationFrame(frame); }
 if (!window.__TEST__) requestAnimationFrame(frame);
-window.__ready = true;
+window.__ready = true; window.__send = send; window.__reply = reply;
+}
 </script>
 </body>
 </html>

@@ -79,29 +79,7 @@
 "h": 520,
 "group": "armL",
 "z": 0,
-"cell": 24
-},
-{
-"name": "Forearm_L",
-"file": "parts/Forearm_L.png",
-"x": 387,
-"y": 1787,
-"w": 245,
-"h": 646,
-"group": "armL",
-"z": 0,
-"cell": 24
-},
-{
-"name": "Hand_L",
-"file": "parts/Hand_L.png",
-"x": 356,
-"y": 2387,
-"w": 171,
-"h": 425,
-"group": "armL",
-"z": 0,
-"cell": 20
+"cell": 12
 },
 {
 "name": "UpperArm_R",
@@ -112,40 +90,7 @@
 "h": 514,
 "group": "armR",
 "z": 0,
-"cell": 24
-},
-{
-"name": "Forearm_R",
-"file": "parts/Forearm_R.png",
-"x": 1424,
-"y": 1787,
-"w": 259,
-"h": 646,
-"group": "armR",
-"z": 0,
-"cell": 24
-},
-{
-"name": "Hand_R",
-"file": "parts/Hand_R.png",
-"x": 1525,
-"y": 2387,
-"w": 169,
-"h": 420,
-"group": "armR",
-"z": 0,
-"cell": 20
-},
-{
-"name": "Watch",
-"file": "parts/Watch.png",
-"x": 1538,
-"y": 2248,
-"w": 157,
-"h": 125,
-"group": "armR",
-"z": 0,
-"cell": 16
+"cell": 12
 },
 {
 "name": "Face",
@@ -386,6 +331,83 @@
 "group": "hairSide",
 "z": 0.08,
 "cell": 28
+},
+{
+"name": "Elbow_L",
+"file": "parts/Elbow_L.png",
+"group": "armL",
+"x": 448,
+"y": 1714,
+"w": 192,
+"h": 192,
+"z": 0,
+"cell": 12
+},
+{
+"name": "Forearm_L",
+"file": "parts/Forearm_L.png",
+"x": 387,
+"y": 1787,
+"w": 245,
+"h": 646,
+"group": "armL",
+"z": 0,
+"cell": 12
+},
+{
+"name": "Hand_L",
+"file": "parts/Hand_L.png",
+"x": 356,
+"y": 2387,
+"w": 171,
+"h": 425,
+"group": "armL",
+"z": 0,
+"cell": 20
+},
+{
+"name": "Elbow_R",
+"file": "parts/Elbow_R.png",
+"group": "armR",
+"x": 1426,
+"y": 1714,
+"w": 192,
+"h": 192,
+"z": 0,
+"cell": 12
+},
+{
+"name": "Forearm_R",
+"file": "parts/Forearm_R.png",
+"x": 1424,
+"y": 1787,
+"w": 259,
+"h": 646,
+"group": "armR",
+"z": 0,
+"cell": 12
+},
+{
+"name": "Hand_R",
+"file": "parts/Hand_R.png",
+"x": 1525,
+"y": 2387,
+"w": 169,
+"h": 420,
+"group": "armR",
+"z": 0,
+"cell": 20
+},
+{
+"name": "Watch",
+"file": "parts/Watch.png",
+"x": 1538,
+"y": 2248,
+"w": 157,
+"h": 125,
+"group": "armR",
+"z": 0,
+"cell": 16
 },
 {
 "name": "Bangs",
