@@ -363,7 +363,7 @@
 "h": 425,
 "group": "armL",
 "z": 0,
-"cell": 20
+"cell": 6
 },
 {
 "name": "Elbow_R",
@@ -396,7 +396,7 @@
 "h": 420,
 "group": "armR",
 "z": 0,
-"cell": 20
+"cell": 6
 },
 {
 "name": "Watch",

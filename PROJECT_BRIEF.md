@@ -49,7 +49,7 @@ Physics: hair groups, FaceStrand, Chain/Pendant
 ## Next steps
 1. Run CODEX_PROMPT.md Phase 0 now, in parallel with the art work.
 2. Tune rig feel in rig/maya-rig.js (ranges, physics k/c) if needed.
-3. Hands are one drawn pose (relaxed); new hand art (open palm, fist) would make waves/grabs perfect.
+3. Hands: finger rig (HandL/R_Open: -1 pinch .. 1 open) on the one drawn pose; gestures pinch when grabbing. A real open-palm drawing would still beat it (ForgeGUI out of credits till Dec 11; reference uploaded as asset b8f90156).
 Pipeline scripts: scripts/layers.py (masks and fills), export_psd.py (PSD and PNG export), fix_eye_overlap -> fix_lids_skirt -> fix_body_seams -> fix_arms (run all on fresh PNG export; they edit rig.json).
 API: drv.play('wave'), drv.setEmotion(), drv.attachAudio(node), drv.setViseme(); voice.js Speaker/LipSync; rig.solveArm(side,x,y,fore).
 Open: small collar/neck-side seams only at big head turns (HeadX > ~0.3).

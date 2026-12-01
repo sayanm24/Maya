@@ -13,6 +13,7 @@ export const PARAMS = {
   ArmL_Up: [-1, 1, 0], ArmL_Bend: [0, 1, 0], ArmL_Fore: [0, 1, 0], ArmL_Wrist: [-1, 1, 0],
   ArmR_Up: [-1, 1, 0], ArmR_Bend: [0, 1, 0], ArmR_Fore: [0, 1, 0], ArmR_Wrist: [-1, 1, 0],
   Shrug: [0, 1, 0], ShirtTug: [0, 1, 0],
+  HandL_Open: [-1, 1, 0], HandR_Open: [-1, 1, 0], // fingers: -1 pinch .. 0 relaxed .. 1 open
 };
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -152,6 +153,16 @@ export class MayaRig {
     if (wH > 0) { px = lerp(px, hx, wH); py = lerp(py, hy, wH); }
     [px, py] = rotAbout(px, py, A.S, g.up);
     out[0] = px; out[1] = py - g.sh; return out; }
+  // finger rig on the hand drawing: two digit groups (index finger / thumb curl) rotate about their knuckles
+  _fingers(part, x, y) { const side = part.name.slice(-1), o = this.p[`Hand${side}_Open`]; if (Math.abs(o) < 1e-3) return [x, y];
+    const mir = side === 'R', ox = part.x, oy = part.y, lx = mir ? (ox + part.w - 1 - x) * (171 / part.w) : x - ox, ly = y - oy;
+    const tI = o > 0 ? -0.2 * o : -0.14 * o, tT = o > 0 ? 0.14 * o : 0.14 * o;         // radians in the L drawing's frame
+    const wI = smooth(90, 116, lx) * smooth(170, 216, ly) * smooth(352, 337, ly);
+    const wT = smooth(180, 228, ly) * Math.max(smooth(110, 84, lx), smooth(337, 352, ly));
+    let dx = 0, dy = 0;
+    for (const [w, c, t] of [[wI, [128, 190], tI], [wT, [45, 195], tT]]) if (w > 0) {
+      const [rx, ry] = rotAbout(lx, ly, c, t); dx += (rx - lx) * w; dy += (ry - ly) * w; }
+    return [x + (mir ? -dx * part.w / 171 : dx), y + dy]; }
   // where the hand's palm centre is (rest space, before body sway) – for contacts like hair
   handPoint(side) { const A = ARM[side]; return this._armXf(A.C[0], A.C[1], side, 1, 1, [0, 0]); }
   wristPoint(side) { const A = ARM[side]; return this._armXf(A.W[0], A.W[1], side, 1, 1, [0, 0]); }
@@ -308,6 +319,7 @@ export class MayaRig {
         else if (name.startsWith('Elbow')) { wF = 0.5; wH = 0; }
         else if (name.startsWith('Forearm')) { wF = 0.3 + 0.7 * smooth(A.E[1] - 40, A.E[1] + 90, y); wH = smooth(A.W[1] - 50, A.W[1] + 10, y); }
         else { wF = 1; wH = smooth(A.W[1] - (name === 'Watch' ? 50 : 40), A.W[1] + (name === 'Watch' ? 10 : 20), y); }
+        if (name.startsWith('Hand')) [x, y] = this._fingers(part, x, y);
         this._armXf(x, y, sd, wF, wH, t1, ang[sd]); this._body(t1[0], t1[1], 0, t2);
       } else if (g === 'chain') {
         const d = this._hairDisp('chain', x, y, 860, 1110), gd = this._anyGrab('chain', x, y); this._body(x + d[0] + gd[0], y + d[1] + gd[1], z, t2);
@@ -377,31 +389,35 @@ const arm = (side, rows) => ({ [`Arm${side}_Bend`]: rows.map((r) => [r[0], r[1]]
   [`Arm${side}_Up`]: rows.map((r) => [r[0], r[3]]), [`Arm${side}_Wrist`]: rows.map((r) => [r[0], r[4]]) });
 const hold = (a, b, v, d) => K([0, 0], [a, v], [b, v], [d, 0]);
 export const GESTURES = {
-  wave: { dur: 3.2, keys: arm('L', [[0, 0, 0, 0, 0], [0.6, 1, 0.5, 0.32, 0.25], [2.6, 1, 0.5, 0.32, 0.25], [3.2, 0, 0, 0, 0]]),
+  wave: { dur: 3.2, keys: { ...arm('L', [[0, 0, 0, 0, 0], [0.6, 1, 0.5, 0.32, 0.25], [2.6, 1, 0.5, 0.32, 0.25], [3.2, 0, 0, 0, 0]]), HandL_Open: hold(0.6, 2.6, 0.45, 3.2) },
     osc: [{ p: 'ArmL_Wrist', amp: 0.38, hz: 2.4, t0: 0.65, t1: 2.55 }, { p: 'ArmL_Bend', amp: 0.02, hz: 2.4, t0: 0.65, t1: 2.55 }],
     add: { EyeSmile: hold(0.5, 2.8, 0.25, 3.2), MouthForm: hold(0.5, 2.8, 0.4, 3.2), HeadZ: hold(0.6, 2.6, 0.22, 3.2),
       BrowL_Y: hold(0.5, 2.8, 0.35, 3.2), BrowR_Y: hold(0.5, 2.8, 0.35, 3.2), Blush: hold(0.6, 2.6, 0.2, 3.2) } },
-  hairTouch: { dur: 4.6, keys: arm('L', [[0, 0, 0, 0, 0], [0.95, 1, 0.55, 0.08, 0.5], [1.3, 1, 0.55, 0.08, 0.5], [2.7, 0.86, 0.7, 0.28, 0.6], [3.1, 0.82, 0.62, 0.22, 0.45], [4.6, 0, 0, 0, 0]]),
+  hairTouch: { dur: 4.6, keys: { ...arm('L', [[0, 0, 0, 0, 0], [0.95, 1, 0.55, 0.08, 0.5], [1.3, 1, 0.55, 0.08, 0.5], [2.7, 0.86, 0.7, 0.28, 0.6], [3.1, 0.82, 0.62, 0.22, 0.45], [4.6, 0, 0, 0, 0]]),
+      HandL_Open: K([0, 0], [0.6, 0.4], [1.0, 0.3], [1.2, -1], [2.75, -1], [3.1, 0.35], [4.6, 0]) },
     grab: { side: 'L', target: 'hair', t0: 1.05, t1: 2.8 },
     add: { HeadZ: hold(1.0, 3.3, 0.2, 4.6), HeadX: hold(1.0, 3.3, -0.12, 4.6), EyeX: hold(0.8, 2.7, -0.55, 3.5), EyeY: hold(0.8, 2.7, -0.4, 3.5),
       MouthForm: hold(1.2, 3.4, 0.3, 4.6), EyeSmile: hold(1.4, 3.4, 0.2, 4.6) } },
   adjustShirt: { dur: 3.9, keys: { ...arm('L', [[0, 0, 0, 0, 0], [0.8, 0.7, 0.7, 0.3, 0], [1.35, 0.68, 0.7, 0.32, -0.25], [1.7, 0.7, 0.7, 0.3, 0], [2.05, 0.68, 0.7, 0.32, -0.25], [2.9, 0.7, 0.7, 0.3, 0], [3.9, 0, 0, 0, 0]]),
       ...arm('R', [[0, 0, 0, 0, 0], [0.85, 0.7, 0.7, 0.3, 0], [1.35, 0.68, 0.7, 0.32, -0.25], [1.7, 0.7, 0.7, 0.3, 0], [2.05, 0.68, 0.7, 0.32, -0.25], [2.9, 0.7, 0.7, 0.3, 0], [3.9, 0, 0, 0, 0]]),
-      ShirtTug: K([0, 0], [1.0, 0], [1.35, 1], [1.7, 0.25], [2.05, 1], [2.6, 0], [3.9, 0]) },
+      ShirtTug: K([0, 0], [1.0, 0], [1.35, 1], [1.7, 0.25], [2.05, 1], [2.6, 0], [3.9, 0]),
+      HandL_Open: K([0, 0], [0.6, 0.3], [0.95, -1], [2.7, -1], [3.2, 0]), HandR_Open: K([0, 0], [0.6, 0.3], [0.95, -1], [2.7, -1], [3.2, 0]) },
     add: { HeadY: hold(0.8, 2.6, -0.35, 3.4), EyeY: hold(0.7, 2.6, -0.8, 3.2), BodyY: K([0, 0], [1.35, -0.25], [1.7, 0], [2.05, -0.25], [2.6, 0]),
       MouthForm: K([2.6, 0], [3.0, 0.3], [3.9, 0]) } },
-  adjustCollar: { dur: 3.4, keys: arm('L', [[0, 0, 0, 0, 0], [0.8, 1, 0, -0.2, 0.5], [1.2, 1, 0, -0.2, 0.5], [1.7, 0.97, 0.05, -0.14, 0.35], [2.3, 0.97, 0.05, -0.14, 0.35], [3.4, 0, 0, 0, 0]]),
+  adjustCollar: { dur: 3.4, keys: { ...arm('L', [[0, 0, 0, 0, 0], [0.8, 1, 0, -0.2, 0.5], [1.2, 1, 0, -0.2, 0.5], [1.7, 0.97, 0.05, -0.14, 0.35], [2.3, 0.97, 0.05, -0.14, 0.35], [3.4, 0, 0, 0, 0]]),
+      HandL_Open: K([0, 0], [0.6, 0.35], [1.1, -1], [2.35, -1], [2.8, 0.3], [3.4, 0]) },
     grab: { side: 'L', target: 'shirt', t0: 1.15, t1: 2.35 },
     add: { HeadZ: hold(0.7, 2.6, 0.25, 3.4), HeadX: hold(0.7, 2.6, -0.15, 3.4), EyeY: hold(0.6, 2.5, -0.7, 3.2), EyeX: hold(0.6, 2.5, -0.4, 3.2) } },
-  touchNecklace: { dur: 4.0, keys: arm('R', [[0, 0, 0, 0, 0], [0.9, 1, 0, -0.2, -0.1], [1.3, 1, 0, -0.2, -0.1], [2.0, 0.98, 0.04, -0.16, 0.15], [2.7, 1, 0, -0.2, -0.1], [4.0, 0, 0, 0, 0]]),
+  touchNecklace: { dur: 4.0, keys: { ...arm('R', [[0, 0, 0, 0, 0], [0.9, 1, 0, -0.2, -0.1], [1.3, 1, 0, -0.2, -0.1], [2.0, 0.98, 0.04, -0.16, 0.15], [2.7, 1, 0, -0.2, -0.1], [4.0, 0, 0, 0, 0]]),
+      HandR_Open: K([0, 0], [0.7, 0.35], [1.15, -1], [2.9, -1], [3.3, 0.3], [4.0, 0]) },
     grab: { side: 'R', target: 'chain', t0: 1.2, t1: 2.9 },
     add: { EyeY: hold(0.7, 2.8, -0.75, 3.5), EyeX: hold(0.7, 2.8, 0.2, 3.5), HeadY: hold(0.8, 2.8, -0.25, 3.6), MouthForm: hold(1.0, 3.0, 0.35, 4.0), Blush: hold(1.0, 3.0, 0.3, 4.0) } },
-  selfIntro: { dur: 3.2, keys: arm('R', [[0, 0, 0, 0, 0], [0.7, 0.96, 0.3, 0.08, 0.1], [2.4, 0.96, 0.3, 0.08, 0.1], [3.2, 0, 0, 0, 0]]),
+  selfIntro: { dur: 3.2, keys: { ...arm('R', [[0, 0, 0, 0, 0], [0.7, 0.96, 0.3, 0.08, 0.1], [2.4, 0.96, 0.3, 0.08, 0.1], [3.2, 0, 0, 0, 0]]), HandR_Open: hold(0.6, 2.4, 0.45, 3.2) },
     add: { HeadZ: hold(0.7, 2.4, 0.15, 3.2), EyeSmile: hold(0.6, 2.6, 0.4, 3.2), MouthForm: hold(0.6, 2.6, 0.6, 3.2) } },
   clasp: { dur: 4.6, keys: { ...arm('L', [[0, 0, 0, 0, 0], [0.8, 0.4, 0.45, 0.08, 0.2], [3.8, 0.4, 0.45, 0.08, 0.2], [4.6, 0, 0, 0, 0]]),
       ...arm('R', [[0, 0, 0, 0, 0], [0.85, 0.4, 0.55, 0, -0.1], [3.8, 0.4, 0.55, 0, -0.1], [4.6, 0, 0, 0, 0]]) },
     add: { HeadZ: hold(0.8, 3.7, 0.12, 4.6) } },
-  shrug: { dur: 2.2, keys: { Shrug: hold(0.45, 1.4, 1, 2.2), ...arm('L', [[0, 0, 0, 0, 0], [0.5, 0.3, 0.15, 0.25, -0.6], [1.4, 0.3, 0.15, 0.25, -0.6], [2.2, 0, 0, 0, 0]]),
+  shrug: { dur: 2.2, keys: { Shrug: hold(0.45, 1.4, 1, 2.2), HandL_Open: hold(0.45, 1.4, 0.45, 2.2), HandR_Open: hold(0.45, 1.4, 0.45, 2.2), ...arm('L', [[0, 0, 0, 0, 0], [0.5, 0.3, 0.15, 0.25, -0.6], [1.4, 0.3, 0.15, 0.25, -0.6], [2.2, 0, 0, 0, 0]]),
       ...arm('R', [[0, 0, 0, 0, 0], [0.5, 0.3, 0.15, 0.25, -0.6], [1.4, 0.3, 0.15, 0.25, -0.6], [2.2, 0, 0, 0, 0]]) },
     add: { BrowL_Y: hold(0.4, 1.5, 0.8, 2.2), BrowR_Y: hold(0.4, 1.5, 0.8, 2.2), HeadZ: hold(0.45, 1.5, -0.3, 2.2),
       MouthForm: hold(0.4, 1.5, -0.2, 2.2), MouthWide: hold(0.4, 1.5, 0.3, 2.2) } },
@@ -518,7 +534,7 @@ export class IdleDriver {
     for (const k in this.manual) tg[k] = this.manual[k];
     // smoothing (critically-damped-ish)
     for (const k in tg) { // jaw opens fast, closes slower; lip shape in between
-      const rate = k === 'MouthOpen' ? (tg[k] > this.cur[k] ? 30 : 14) : k === 'MouthWide' ? 16 : (k.startsWith('Eye') ? 18 : (k.startsWith('Arm') || k === 'ShirtTug' || k === 'Shrug') ? 14 : 6);
+      const rate = k === 'MouthOpen' ? (tg[k] > this.cur[k] ? 30 : 14) : k === 'MouthWide' ? 16 : (k.startsWith('Eye') ? 18 : (k.startsWith('Arm') || k.startsWith('Hand') || k === 'ShirtTug' || k === 'Shrug') ? 14 : 6);
       this.cur[k] = lerp(this.cur[k], tg[k], 1 - Math.exp(-dt * rate)); r.set(k, this.cur[k]); }
     // blinking (overrides open)
     if ((this.nextBlink -= dt) <= 0 && this.blinkT < 0) { this.blinkT = 0; this.nextBlink = (this.talk ? 3 : 2) + Math.random() * 4; this.double = Math.random() < 0.15; }
